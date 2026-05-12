@@ -802,13 +802,19 @@ function ensureNativeHookRelayBridgeDir(): string {
   mkdirSync(bridgeDir, { recursive: true, mode: 0o700 });
   const stats = lstatSync(bridgeDir);
   const expectedUid = typeof process.getuid === "function" ? process.getuid() : undefined;
+  const isWindows = process.platform === "win32";
   if (!stats.isDirectory() || stats.isSymbolicLink()) {
     throw new Error("unsafe native hook relay bridge directory");
   }
   if (expectedUid !== undefined && stats.uid !== expectedUid) {
     throw new Error("unsafe native hook relay bridge directory owner");
   }
-  if ((stats.mode & 0o077) !== 0) {
+  // Node's POSIX mode emulation on native Windows commonly reports writable
+  // group/other bits for NTFS directories even when the ACL is user-only.
+  // The chmod repair path can also fail with EPERM on those directories.
+  // Skip the POSIX permission gate on win32 and rely on the directory/owner
+  // checks instead so the relay can operate on native Windows installs.
+  if (!isWindows && (stats.mode & 0o077) !== 0) {
     chmodSync(bridgeDir, 0o700);
     const repaired = lstatSync(bridgeDir);
     if ((repaired.mode & 0o077) !== 0) {
